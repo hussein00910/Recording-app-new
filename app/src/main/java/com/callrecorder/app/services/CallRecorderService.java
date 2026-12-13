@@ -141,7 +141,11 @@ public class CallRecorderService extends Service {
                 startForeground(NOTIFICATION_ID_SERVICE, buildServiceNotification("جاهز للتسجيل"));
                 inForeground = true;
             } catch (Exception e) {
-                diag("startForeground FAILED: " + describe(e));
+                // Started with startForegroundService(): staying alive without startForeground()
+                // ends in a ForegroundServiceDidNotStartInTimeException crash, so stop cleanly.
+                diag("startForeground FAILED, stopping service: " + describe(e));
+                stopSelf();
+                return START_NOT_STICKY;
             }
         }
         if (phoneStateListener == null) setupPhoneStateListener();
@@ -261,6 +265,8 @@ public class CallRecorderService extends Service {
                 }
             }
         }
+        // A silent-source switch may have turned the speaker on before every source failed
+        restoreSpeaker();
         reportError("تعذّر بدء التسجيل: " + describe(lastError));
     }
 
@@ -330,13 +336,13 @@ public class CallRecorderService extends Service {
         }
     }
 
+    /** Undoes enableLoudSpeaker(); does nothing if this app did not turn the speaker on. */
     private void restoreSpeaker() {
+        if (savedCallVolume < 0) return;
         try {
             audioManager.setSpeakerphoneOn(false);
-            if (savedCallVolume >= 0) {
-                audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, savedCallVolume, 0);
-                savedCallVolume = -1;
-            }
+            audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, savedCallVolume, 0);
+            savedCallVolume = -1;
         } catch (Exception e) {
             Log.w(TAG, "Could not restore speaker", e);
         }
